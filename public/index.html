@@ -229,8 +229,6 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script>
-    const socket = io();
-
     const landing = document.getElementById('landing');
     const chatContainer = document.getElementById('chat-container');
     const messagesEl = document.getElementById('messages');
@@ -242,9 +240,10 @@
     const sendBtn = document.getElementById('send-btn');
     const onlineCountEl = document.getElementById('online-count');
 
-    let state = 'idle'; // idle | searching | connected | disconnected
+    let state = 'idle';
     let confirmStop = false;
     let typingTimeout;
+    const socket = typeof io !== 'undefined' ? io() : null;
 
     function addSystemMessage(text) {
       const div = document.createElement('div');
@@ -276,6 +275,14 @@
       skipBtn.textContent = 'Stop';
       msgInput.disabled = true;
       sendBtn.disabled = true;
+
+      if (!socket || !socket.connected) {
+        state = 'disconnected';
+        resetSkipButton();
+        addSystemMessage('Server connection failed. Check that server.js is running on Railway.');
+        return;
+      }
+
       state = 'searching';
       addSystemMessage('Looking for a stranger...');
       socket.emit('find_stranger');
@@ -294,7 +301,7 @@
       }
 
       if (state === 'searching') {
-        socket.emit('leave_chat');
+        if (socket) socket.emit('leave_chat');
         state = 'disconnected';
         resetSkipButton();
         addSystemMessage('Search stopped.');
@@ -306,7 +313,7 @@
         skipBtn.classList.add('confirm');
         skipBtn.textContent = 'Sure?';
       } else {
-        socket.emit('leave_chat');
+        if (socket) socket.emit('leave_chat');
         state = 'disconnected';
         resetSkipButton();
         msgInput.disabled = true;
@@ -325,7 +332,7 @@
     chatForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = msgInput.value.trim();
-      if (!text || state !== 'connected') return;
+      if (!text || state !== 'connected' || !socket) return;
 
       addChatMessage(text, 'you');
       socket.emit('send_message', text);
@@ -334,42 +341,44 @@
     });
 
     msgInput.addEventListener('input', () => {
-      if (state !== 'connected') return;
+      if (state !== 'connected' || !socket) return;
       socket.emit('typing', true);
       clearTimeout(typingTimeout);
       typingTimeout = setTimeout(() => socket.emit('typing', false), 1000);
     });
 
-    socket.on('online_count', (count) => {
-      onlineCountEl.textContent = `${count} online`;
-    });
+    if (socket) {
+      socket.on('online_count', (count) => {
+        onlineCountEl.textContent = `${count} online`;
+      });
 
-    socket.on('matched', () => {
-      state = 'connected';
-      messagesEl.innerHTML = '';
-      msgInput.disabled = false;
-      sendBtn.disabled = false;
-      msgInput.focus();
-      addSystemMessage('Connected with a stranger. Say hi!');
-    });
+      socket.on('matched', () => {
+        state = 'connected';
+        messagesEl.innerHTML = '';
+        msgInput.disabled = false;
+        sendBtn.disabled = false;
+        msgInput.focus();
+        addSystemMessage('Connected with a stranger. Say hi!');
+      });
 
-    socket.on('receive_message', (text) => {
-      typingEl.textContent = '';
-      addChatMessage(text, 'stranger');
-    });
+      socket.on('receive_message', (text) => {
+        typingEl.textContent = '';
+        addChatMessage(text, 'stranger');
+      });
 
-    socket.on('stranger_typing', (isTyping) => {
-      typingEl.textContent = isTyping ? 'Stranger is typing...' : '';
-    });
+      socket.on('stranger_typing', (isTyping) => {
+        typingEl.textContent = isTyping ? 'Stranger is typing...' : '';
+      });
 
-    socket.on('stranger_disconnected', () => {
-      state = 'disconnected';
-      msgInput.disabled = true;
-      sendBtn.disabled = true;
-      typingEl.textContent = '';
-      resetSkipButton();
-      addSystemMessage('Stranger has disconnected.');
-    });
+      socket.on('stranger_disconnected', () => {
+        state = 'disconnected';
+        msgInput.disabled = true;
+        sendBtn.disabled = true;
+        typingEl.textContent = '';
+        resetSkipButton();
+        addSystemMessage('Stranger has disconnected.');
+      });
+    }
   </script>
 </body>
 </html>
